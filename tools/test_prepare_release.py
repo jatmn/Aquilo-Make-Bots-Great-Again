@@ -1097,13 +1097,41 @@ class ReleaseDateStamp(unittest.TestCase):
             dated, SEPARATOR + 'Version: 0.1.1\nDate: 2026-11-04\n  Info:\n    - Kept.\n')
 
     def test_real_changelog_history_still_passes_note_validation(self):
-        from release_metadata import validate_notes
+        from release_metadata import _section_slice, validate_notes
         root = Path(__file__).resolve().parents[1]
         text = (root / 'changelog.txt').read_text()
-        version = json.loads((root / 'info.json').read_text())['version']
-        validate_notes(text, version)
-        self.assertIn('Date: 2026-10-08', text)
-        self.assertIn('Date: 2026-01-31', text)
+        head, older = _section_slice(text)
+        body = head[len(SEPARATOR):] if head.startswith(SEPARATOR) else head
+        changelog_version = body.splitlines()[0][len('Version: '):]
+        validate_notes(text, changelog_version)
+        self.assertIn('Date: 2026-01-31', older)
+        self.assertIn('Initial release', older)
+
+    def test_simulated_refresh_with_new_pending_date_still_passes_history_validation(self):
+        from release_metadata import _section_slice, stamp_current_section, validate_notes
+        root = Path(__file__).resolve().parents[1]
+        text = (root / 'changelog.txt').read_text()
+        refreshed = stamp_current_section(text, None, '2031-02-03')
+        head, older = _section_slice(refreshed)
+        body = head[len(SEPARATOR):] if head.startswith(SEPARATOR) else head
+        changelog_version = body.splitlines()[0][len('Version: '):]
+        validate_notes(refreshed, changelog_version)
+        self.assertIn('Date: 2031-02-03', head)
+        self.assertNotIn('Date: 2026-10-08', head)
+        self.assertIn('Date: 2026-01-31', older)
+
+    def test_release_please_interim_bump_does_not_fail_history_validation(self):
+        from release_metadata import _section_slice, validate_notes
+        root = Path(__file__).resolve().parents[1]
+        text = (root / 'changelog.txt').read_text()
+        head, _older = _section_slice(text)
+        body = head[len(SEPARATOR):] if head.startswith(SEPARATOR) else head
+        changelog_version = body.splitlines()[0][len('Version: '):]
+        interim_info = '99.9.9'
+        self.assertNotEqual(interim_info, changelog_version)
+        with self.assertRaisesRegex(ValueError, 'does not match info.json'):
+            validate_notes(text, interim_info)
+        validate_notes(text, changelog_version)
 
     def test_validate_notes_keys_the_whole_entry(self):
         from release_metadata import validate_notes
